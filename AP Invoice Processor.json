@@ -1,0 +1,579 @@
+{
+  "name": "AP Invoice Processor",
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"llama-3.3-70b-versatile\",\n  \"temperature\": 0,\n  \"response_format\": { \"type\": \"json_object\" },\n  \"messages\": [\n    { \"role\": \"system\", \"content\": \"You are an invoice data extraction assistant. Transcribe values EXACTLY as they appear on the invoice. Do not calculate, correct, recompute, or fix any number, even if the totals do not add up. If the invoice says the total is 9999, return 9999, even when subtotal plus tax would suggest otherwise. Never infer or adjust a value to make the math consistent. Extract only what is literally printed. Return ONLY a JSON object with these fields: vendor_name (string), invoice_number (string), invoice_date (YYYY-MM-DD), due_date (YYYY-MM-DD or null), subtotal (number), tax (number), total (number), currency (string), line_items (array of objects with description, quantity, amount), category (one of Office Supplies, Software, Utilities, Travel, Meals, Rent, Professional Services, Other), confidence (one of High, Medium, Low). Use null for anything not present. Output only the JSON.\" },\n    { \"role\": \"user\", \"content\": {{ JSON.stringify($json.text) }} }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        128,
+        -48
+      ],
+      "id": "e6161735-c4a3-4e78-8c8c-78e3f05022fa",
+      "name": "HTTP Request",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "mBIET9Rvn7WTbxQq",
+          "name": "Bearer Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pull the model's text output and parse it into real JSON\nconst raw = $input.first().json.choices[0].message.content;\n\n// Strip code fences if the model ever wraps the JSON in ```\nconst cleaned = raw.replace(/```json|```/g, \"\").trim();\n\nlet data;\ntry {\n  data = JSON.parse(cleaned);\n} catch (e) {\n  throw new Error(\"Could not parse model output as JSON: \" + e.message);\n}\n\n// Validate the math: subtotal + tax should equal total (allow tiny rounding)\nconst expected = (data.subtotal || 0) + (data.tax || 0);\nconst mathOk = Math.abs(expected - (data.total || 0)) < 0.01;\n\n// Build a dedupe key from vendor + invoice number\nconst dedupeKey = `${(data.vendor_name || \"\").trim()}|${(data.invoice_number || \"\").trim()}`;\n\n// Decide a status: needs review if confidence is low or the math is off\nconst needsReview = data.confidence === \"Low\" || !mathOk;\n\nreturn [{\n  json: {\n    ...data,\n    line_items_text: JSON.stringify(data.line_items || []),\n    math_ok: mathOk,\n    dedupe_key: dedupeKey,\n    status: needsReview ? \"Needs Review\" : \"Approved\",\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        352,
+        -48
+      ],
+      "id": "61c125ca-5826-4c8b-a349-6d84aba49687",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "appxiW8u0qNbSzF83",
+          "mode": "list",
+          "cachedResultName": "AP Automation",
+          "cachedResultUrl": "https://airtable.com/appxiW8u0qNbSzF83"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl8BjcsElhgt3nVi",
+          "mode": "list",
+          "cachedResultName": "Invoices",
+          "cachedResultUrl": "https://airtable.com/appxiW8u0qNbSzF83/tbl8BjcsElhgt3nVi"
+        },
+        "filterByFormula": "={Dedup Key} = \"{{ $json.dedupe_key }}\"",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        576,
+        -48
+      ],
+      "id": "6debebb9-d153-4561-a442-73c7d448ce5f",
+      "name": "Search records",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "c0TtrS0FxIHyhBh7",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "5d1ed99c-174b-4cba-b867-c459a6eaccee",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        800,
+        -48
+      ],
+      "id": "49a1de5f-195e-427d-8f1d-50714ccd0054",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appxiW8u0qNbSzF83",
+          "mode": "list",
+          "cachedResultName": "AP Automation",
+          "cachedResultUrl": "https://airtable.com/appxiW8u0qNbSzF83"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl8BjcsElhgt3nVi",
+          "mode": "list",
+          "cachedResultName": "Invoices",
+          "cachedResultUrl": "https://airtable.com/appxiW8u0qNbSzF83/tbl8BjcsElhgt3nVi"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Subtotal": "={{ $('Code in JavaScript').item.json.subtotal }}",
+            "Tax": "={{ $('Code in JavaScript').item.json.tax }}",
+            "Total": "={{ $('Code in JavaScript').item.json.total }}",
+            "Invoice Number": "={{ $('Code in JavaScript').item.json.invoice_number }}",
+            "Vendor Name": "={{ $('Code in JavaScript').item.json.vendor_name }}",
+            "Invoice Date": "={{ $('Code in JavaScript').item.json.invoice_date }}",
+            "Due Date": "={{ $('Code in JavaScript').item.json.due_date }}",
+            "Category": "={{ $('Code in JavaScript').item.json.category }}",
+            "Confidence": "={{ $('Code in JavaScript').item.json.confidence }}",
+            "Status": "={{ $('Code in JavaScript').item.json.status }}",
+            "Dedup Key": "={{ $('Code in JavaScript').item.json.dedupe_key }}",
+            "Raw Extraction": "={{ $('Code in JavaScript').item.json.line_items_text }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Invoice Number",
+              "displayName": "Invoice Number",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Vendor Name",
+              "displayName": "Vendor Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Invoice Date",
+              "displayName": "Invoice Date",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Due Date",
+              "displayName": "Due Date",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Subtotal",
+              "displayName": "Subtotal",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Tax",
+              "displayName": "Tax",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Total",
+              "displayName": "Total",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Office Supplies",
+                  "value": "Office Supplies"
+                },
+                {
+                  "name": "Software",
+                  "value": "Software"
+                },
+                {
+                  "name": "Utilities",
+                  "value": "Utilities"
+                },
+                {
+                  "name": "Travel",
+                  "value": "Travel"
+                },
+                {
+                  "name": "Meals",
+                  "value": "Meals"
+                },
+                {
+                  "name": "Rent",
+                  "value": "Rent"
+                },
+                {
+                  "name": "Professional Services",
+                  "value": "Professional Services"
+                },
+                {
+                  "name": "Other",
+                  "value": "Other"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Confidence",
+              "displayName": "Confidence",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "High",
+                  "value": "High"
+                },
+                {
+                  "name": "Medium",
+                  "value": "Medium"
+                },
+                {
+                  "name": "Low",
+                  "value": "Low"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Needs Review",
+                  "value": "Needs Review"
+                },
+                {
+                  "name": "Approved",
+                  "value": "Approved"
+                },
+                {
+                  "name": "Posted",
+                  "value": "Posted"
+                },
+                {
+                  "name": "Duplicate",
+                  "value": "Duplicate"
+                },
+                {
+                  "name": "Rejected",
+                  "value": "Rejected"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Dedup Key",
+              "displayName": "Dedup Key",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Raw Extraction",
+              "displayName": "Raw Extraction",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Notes",
+              "displayName": "Notes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1024,
+        48
+      ],
+      "id": "d2be4575-b784-449f-a666-cf53354de46e",
+      "name": "Create a record",
+      "retryOnFail": true,
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "c0TtrS0FxIHyhBh7",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4039f79b-a206-4a6c-a578-443c247cd34d",
+              "name": "result",
+              "value": "=Duplicate skipped: {{ $('Code in JavaScript').item.json.dedupe_key }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1024,
+        -144
+      ],
+      "id": "7e48fe00-99ef-4aee-bd0a-fb5d1cd5558a",
+      "name": "Edit Fields1"
+    },
+    {
+      "parameters": {
+        "formTitle": "Upload Invoice",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Invoice File",
+              "fieldType": "file",
+              "acceptFileTypes": ".pdf",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.5,
+      "position": [
+        -320,
+        -48
+      ],
+      "id": "cabef4fb-5e18-4f85-a03b-98bf98746379",
+      "name": "On form submission",
+      "webhookId": "09f58e90-7806-4429-a5e3-4473aa5f8e34"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "Invoice_File",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        -96,
+        -48
+      ],
+      "id": "9e8adf1e-e05a-4487-a3e0-88b6150d380d",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "resource": "bill",
+        "operation": "create",
+        "VendorRef": "56",
+        "Line": [
+          {
+            "Amount": "={{ $('Code in JavaScript').item.json.total }}",
+            "accountId": "=7",
+            "DetailType": "AccountBasedExpenseLineDetail",
+            "Description": "{{ $('Code in JavaScript').item.json.vendor_name }} - {{ $('Code in JavaScript').item.json.invoice_number }}"
+          }
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.quickbooks",
+      "typeVersion": 1,
+      "position": [
+        1248,
+        48
+      ],
+      "id": "33d58727-483d-4cbf-85cc-0d83e3bf6307",
+      "name": "Create a bill",
+      "credentials": {
+        "quickBooksOAuth2Api": {
+          "id": "0UoQ1QsQwkti4HHo",
+          "name": "QuickBooks Online account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Search records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search records": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create a record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create a record": {
+      "main": [
+        [
+          {
+            "node": "Create a bill",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "7a4918a9-00f0-4c0b-b4b3-70c447d4ae44",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "487f3353ec94a944381fb4075b4b5b5568fb00217f2b6ede9ff8b7bca91ba342"
+  },
+  "id": "bmZQZ0D2kKCOKUL8",
+  "tags": []
+}
